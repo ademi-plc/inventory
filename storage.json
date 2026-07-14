@@ -1,0 +1,37 @@
+[
+  {
+    "name": "Ноутбук",
+    "quantity": 10,
+    "price": 750.5
+  },
+  {
+    "name": "Мышь",
+    "quantity": 15,
+    "price": 25.5
+  },
+  {
+    "name": "Клавиатура",
+    "quantity": 5,
+    "price": 120
+  },
+  {
+    "name": "Монитор",
+    "quantity": 5,
+    "price": 320
+  },
+  {
+    "name": "Наушники",
+    "quantity": 8,
+    "price": 55
+  },
+  {
+    "name": "Зарядка",
+    "quantity": 12,
+    "price": 15.5
+  },
+  {
+    "name": "Камера",
+    "quantity": 4,
+    "price": 450
+  }
+]
