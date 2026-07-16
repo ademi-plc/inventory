@@ -1,37 +1,78 @@
-[
-  {
-    "name": "Ноутбук",
-    "quantity": 10,
-    "price": 750.5
-  },
-  {
-    "name": "Мышь",
-    "quantity": 15,
-    "price": 25.5
-  },
-  {
-    "name": "Клавиатура",
-    "quantity": 5,
-    "price": 120
-  },
-  {
-    "name": "Монитор",
-    "quantity": 5,
-    "price": 320
-  },
-  {
-    "name": "Наушники",
-    "quantity": 8,
-    "price": 55
-  },
-  {
-    "name": "Зарядка",
-    "quantity": 12,
-    "price": 15.5
-  },
-  {
-    "name": "Камера",
-    "quantity": 4,
-    "price": 450
-  }
-]
+{
+  "products": [
+    {
+      "id": 1,
+      "name": "Ноутбук",
+      "price": 750.5
+    },
+    {
+      "id": 2,
+      "name": "Мышь",
+      "price": 25.5
+    },
+    {
+      "id": 3,
+      "name": "Клавиатура",
+      "price": 120
+    },
+    {
+      "id": 4,
+      "name": "Монитор",
+      "price": 320
+    },
+    {
+      "id": 5,
+      "name": "Наушники",
+      "price": 55
+    },
+    {
+      "id": 6,
+      "name": "Зарядка",
+      "price": 15.5
+    },
+    {
+      "id": 7,
+      "name": "Камера",
+      "price": 450
+    },
+    {
+      "id": 8,
+      "name": "Ноутбук игровой",
+      "price": 890.5
+    }
+  ],
+  "quantities": [
+    {
+      "product_id": 1,
+      "quantity": 10
+    },
+    {
+      "product_id": 2,
+      "quantity": 15
+    },
+    {
+      "product_id": 3,
+      "quantity": 5
+    },
+    {
+      "product_id": 4,
+      "quantity": 5
+    },
+    {
+      "product_id": 5,
+      "quantity": 8
+    },
+    {
+      "product_id": 6,
+      "quantity": 12
+    },
+    {
+      "product_id": 7,
+      "quantity": 4
+    },
+    {
+      "product_id": 8,
+      "quantity": 3
+    }
+  ]
+}
