@@ -10,22 +10,30 @@ import (
 	"sort" // для сортировки, понадобится в команде top
 	"strconv" // для преобразования строк в числа
 	"syscall"
+	"time"
 )
 
 // создаем новые структуры для обновленного JSON
 type Product struct {
-	ID       int     `json:"id"`
-	Name     string  `json:"name"`
-	Price    float64 `json:"price"`
+	ID   int    `json:"id"`
+	Name string `json:"name"`
+}
+
+type Price struct {
+	ProductID int     `json:"product_id"`
+	Price     float64 `json:"price"`
+	Date      string  `json:"date"`
 }
 
 type Quantity struct {
-	ProductID int `json:"product_id"`
-	Quantity  int `json:"quantity"`
+	ProductID int    `json:"product_id"`
+	Quantity  int    `json:"quantity"`
+	Date      string `json:"date"`
 }
 
 // --- ГЛОБАЛЬНЫЕ ПЕРЕМЕННЫЕ ---
 var products []Product // глобальное хранилище товаров
+var prices []Price
 var quantities []Quantity
 
 // сгружаем данные из storage.json
@@ -37,7 +45,8 @@ func loadData() {
 
 	// врменная структура зеркало корня json
 	var data struct {
-		Products []Product `json:"products"`
+		Products   []Product  `json:"products"`
+		Prices     []Price    `json:"prices"`
 		Quantities []Quantity `json:"quantities"`
 	}
 
@@ -48,18 +57,22 @@ func loadData() {
 	}
 
 	products = data.Products
+	prices = data.Prices
 	quantities = data.Quantities
 }
 
 // сохранение данных в storage.json
 func saveData() {
 	data := struct {
-		Products []Product `json:"products"`
+		Products   []Product  `json:"products"`
+		Prices     []Price    `json:"prices"`
 		Quantities []Quantity `json:"quantities"`
 	}{
-		Products: products,
+		Products:   products,
+		Prices:     prices,
 		Quantities: quantities,
 	}
+	
 	jsonData, err := json.MarshalIndent(data, "", "  ")
 	if err != nil {
 		fmt.Println("Ошибка сохранения JSON:", err)
@@ -95,38 +108,68 @@ func findProductIndexByName(name string) (int, *Product) {
 	return -1, nil
 }
 
-// getQuantityByProductID возвращает кол-во товара по его ID
-func getQuantityByProductID(id int) int {
+// находим актуальную цену товара
+func getLatestPrice(productID int) float64 {
+	var latest Price
+	for _, p := range prices {
+		if p.ProductID == productID && p.Date > latest.Date {
+			latest = p
+		}
+	}
+	return latest.Price
+}
+
+// добавляет новую запись цены на сегодняшную дату
+func setPrice(productID int, price float64) {
+	today := time.Now().Format("2006-01-02")
+	prices = append(prices, Price{
+		ProductID: productID,
+		Price:     price,
+		Date:      today,
+	})
+}
+
+// добавляет новую запись кол-ва на сегодняшную дату
+func setQuantity(productID int, quantity int) {
+	today := time.Now().Format("2006-01-02")
+	quantities = append(quantities, Quantity{
+		ProductID: productID,
+		Quantity:  quantity,
+		Date:      today,
+	})
+}
+
+// удаляет все записи о цене товара
+func removePricesByProductID(productID int) {
+	var newPrices []Price
+	for _, p := range prices {
+		if p.ProductID != productID {
+			newPrices = append(newPrices, p)
+		}
+	}
+	prices = newPrices
+}
+
+// удаляем все записи о кол-ве товара
+func removeQuantitiesByProductID(productID int) {
+	var newQuantities []Quantity
 	for _, q := range quantities {
-		if q.ProductID == id {
-			return q.Quantity
+		if q.ProductID != productID {
+			newQuantities = append(newQuantities, q)
 		}
 	}
-	return 0 // если нет записи считаем что 0
+	quantities = newQuantities
 }
 
-// setQuantityByProductID устанавливает кол-во товара
-func setQuantityByProductID(productID int, newQuantity int) bool {
-	for i, q := range quantities {
-		if q.ProductID == productID {
-			quantities[i].Quantity = newQuantity
-			return true
+// находим актуальное кол-во товара
+func getLatestQuantity(productID int) int {
+	var latest Quantity
+	for _, q := range quantities {
+		if q.ProductID == productID && q.Date > latest.Date {
+			latest = q
 		}
 	}
-	// если записи нет создаем новую
-	quantities = append(quantities, Quantity{ProductID: productID, Quantity: newQuantity})
-	return true
-}
-
-// removeQuantityByProductID удаляет запись о кол-ве по product_id
-func removeQuantityByProductID(productID int) bool {
-	for i, q := range quantities {
-		if q.ProductID == productID {
-			quantities = append(quantities[:i], quantities[i+1:]...)
-			return true
-		}
-	}
-	return false
+	return latest.Quantity
 }
 
 // parseCommand разбивает строку на команду и аргументы, учитывая кавычки
@@ -171,7 +214,7 @@ func main() {
 		os.Exit(0)
 	}()
 
-	fmt.Println("Консольный инвентаризатор склада")
+	fmt.Println("Консольный инвентаризатор склада (с историей цен)")
 	fmt.Println("Введите команду (add, list, delete, update, total, top, exit)")
 	
 	scanner := bufio.NewScanner(os.Stdin)
@@ -197,11 +240,12 @@ func main() {
 				fmt.Println("Склад пуст")
 				continue
 			}
-			fmt.Printf("%-15s %-8s %-8s\n", "Название", "Кол-во", "Цена")
-			fmt.Println(strings.Repeat("-", 35))
+			fmt.Printf("%-20s %-10s %-10s\n", "Название", "Кол-во", "Цена")
+			fmt.Println(strings.Repeat("-", 45))
 			for _, p := range products {
-				qty := getQuantityByProductID(p.ID)
-				fmt.Printf("%-15s %-8d %-8.2f\n", p.Name, qty, p.Price)
+				price := getLatestPriсe(p.ID)
+				qty := getLatestQuantity(p.ID)
+				fmt.Printf("%-20s %-10d %-10.2f\n", p.Name, qty, price)
 			}
 		
 		case "add":
@@ -240,14 +284,11 @@ func main() {
 			products = append(products, Product{
 				ID:    newID,
 				Name:  name,
-				Price: price,
 			})
-			if quantity > 0 {
-				setQuantityByProductID(newID, quantity)
-			}
-				
+			setPrice(newID, price)
+			setQuantity(newID, quantity)
 			fmt.Printf("Товар \"%s\" добавлен с ID %d.\n", name, newID)
-		
+			
 		case "delete":
 			if len(parts) < 2 {
 				fmt.Println("Использование: delete \"название\"")
@@ -263,7 +304,8 @@ func main() {
 			// удаляем из products
 			products = append(products[:idx], products[idx+1:]...)
 			// удаляем запись о кол-ве
-			removeQuantityByProductID(p.ID)
+			removePricesByProductID(p.ID)
+			removeQuantitiesByProductID(p.ID)
 			fmt.Printf("Товар \"%s\" удален.\n", name)
 		
 		case "update":
@@ -285,7 +327,7 @@ func main() {
 				continue
 			}
 			
-			setQuantityByProductID(p.ID, newQuantity)
+			setQuantity(p.ID, newQuantity)
 			fmt.Printf("Кол-во товара \"%s\" обновлено до %d.\n", name, newQuantity)
 
 		case "total":
@@ -296,8 +338,9 @@ func main() {
 
 			var total float64
 			for _, p := range products {
-				qty := getQuantityByProductID(p.ID)
-				total += float64(qty) * p.Price
+				price := getLatestPriсe(p.ID)
+				qty := getLatestQuantity(p.ID)
+				total += float64(qty) * price
 			}
 			fmt.Printf("Общая стоимость: %.2f\n", total)
 		
@@ -307,26 +350,36 @@ func main() {
 				continue
 			}
 
-			// создаем копию слайса чтобы не менять оригинальный порядок
-			sorted := make([]Product, len(products))
-			copy(sorted, products)
+			type item struct {
+				Name  string
+				Price float64
+				Qty   int
+			}
 
+			var items []item
+			for _, p := range products {
+				items = append(items, item {
+					Name:  p.Name,
+					Price: getLatestPriсe(p.ID),
+					Qty:   getLatestQuantity(p.ID),
+				})
+			}
+		
 			// сортируем по цене (от дорогой к дешевой)
-			sort.Slice(sorted, func(i, j int) bool {
-				return sorted[i].Price > sorted[j].Price
+			sort.Slice(items, func(i, j int) bool {
+				return items[i].Price > items[j].Price
 			})
 
 			limit := 3
-			if len(sorted) < limit {
-				limit = len(sorted)
+			if len(items) < limit {
+				limit = len(items)
 			}
 
-			fmt.Printf("%-15s %-8s %-8s\n", "Название", "Кол-во", "Цена")
-			fmt.Println(strings.Repeat("-", 35))
+			fmt.Printf("%-20s %-10s %-10s\n", "Название", "Кол-во", "Цена")
+			fmt.Println(strings.Repeat("-", 45))
 			for i :=0; i < limit; i++ {
-				p := sorted[i]
-				qty := getQuantityByProductID(p.ID)
-				fmt.Printf("%-15s %-8d %-8.2f\n", p.Name, qty, p.Price)
+				it := items[i]
+				fmt.Printf("%-20s %-10d %-10.2f\n", it.Name, it.Qty, it.Price)
 			}
 			
 		case "find":
@@ -338,13 +391,14 @@ func main() {
 			query := parts[1]
 			found := false
 
-			fmt.Printf("%-15s %-8s %-8s\n", "Название", "Кол-во", "Цена")
-			fmt.Println(strings.Repeat("-", 35))
+			fmt.Printf("%-20s %-10s %-10s\n", "Название", "Кол-во", "Цена")
+			fmt.Println(strings.Repeat("-", 45))
 
 			for _, p := range products {
 				if strings.EqualFold(p.Name, query) {
-					qty := getQuantityByProductID(p.ID)
-					fmt.Printf("%-15s %-8d %-8.2f\n", p.Name, qty, p.Price)
+					price := getLatestPriсe(p.ID)
+					qty := getLatestQuantity(p.ID)
+					fmt.Printf("%-20s %-10d %-10.2f\n", p.Name, qty, price)
 					found = true
 				}
 			}
@@ -358,4 +412,3 @@ func main() {
 		}
 	}
 }
-
