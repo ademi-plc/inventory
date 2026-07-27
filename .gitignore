@@ -1,0 +1,22 @@
+# Binaries
+*.exe
+*.exe~
+*.dll
+*.so
+*.dylib
+*.test
+
+# IDE
+.idea/
+.vscode/
+*.swp
+*.swo
+
+# PostgreSQL local configs
+*.env
+*.conf
+
+# OS
+.DS_Store
+Thumbs.db
+
