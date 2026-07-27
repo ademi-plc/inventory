@@ -2,18 +2,18 @@ package main
 
 import (
 	"bufio" // для чтения строк с клавиатуры
-	"encoding/json" // для работы с JSON (чтение и запись файла)
+	"database/sql"
 	"fmt" // для вывода в консоль
 	"os" // для работы с файловой системой
 	"os/signal"
 	"strings" // для работы со строками - разбиение, удаление пробелов, сравнение
-	"sort" // для сортировки, понадобится в команде top
 	"strconv" // для преобразования строк в числа
 	"syscall"
-	"time"
+
+	_ "github.com/lib/pq"
 )
 
-// создаем новые структуры для обновленного JSON
+// создаем новые структуры
 type Product struct {
 	ID   int    `json:"id"`
 	Name string `json:"name"`
@@ -32,145 +32,8 @@ type Quantity struct {
 }
 
 // --- ГЛОБАЛЬНЫЕ ПЕРЕМЕННЫЕ ---
-var products []Product // глобальное хранилище товаров
-var prices []Price
-var quantities []Quantity
-
-// сгружаем данные из storage.json
-func loadData() {
-	file, err := os.ReadFile("storage.json")
-	if err != nil {
-		return // если файла нет начинаем с пустого списка
-	}
-
-	// врменная структура зеркало корня json
-	var data struct {
-		Products   []Product  `json:"products"`
-		Prices     []Price    `json:"prices"`
-		Quantities []Quantity `json:"quantities"`
-	}
-
-	err = json.Unmarshal(file, &data)
-	if err != nil {
-		fmt.Println("Ошибка чтения JSON:", err)
-		return
-	}
-
-	products = data.Products
-	prices = data.Prices
-	quantities = data.Quantities
-}
-
-// сохранение данных в storage.json
-func saveData() {
-	data := struct {
-		Products   []Product  `json:"products"`
-		Prices     []Price    `json:"prices"`
-		Quantities []Quantity `json:"quantities"`
-	}{
-		Products:   products,
-		Prices:     prices,
-		Quantities: quantities,
-	}
-	
-	jsonData, err := json.MarshalIndent(data, "", "  ")
-	if err != nil {
-		fmt.Println("Ошибка сохранения JSON:", err)
-		return
-	}
-
-	err = os.WriteFile("storage.json", jsonData, 0644)
-	if err != nil {
-		fmt.Println("Ошибка записи файла:", err)
-	}
-}
 
 // --- ВСПОМОГАТЕЛЬНЫЕ ФУНКЦИИ ---
-
-// getNextProductID возвращает след доступный ID для товара
-func getNextProductID() int {
-	maxID := 0
-	for _, p := range products {
-		if p.ID > maxID {
-			maxID = p.ID
-		}
-	}
-	return maxID + 1
-}
-
-// findProductIndexByName ищет товар по имени (регистронезависимый) и возвращает и индекс и указатель на него
-func findProductIndexByName(name string) (int, *Product) {
-	for i, p := range products {
-		if strings.EqualFold(p.Name, name) {
-			return i, &p
-		}
-	}
-	return -1, nil
-}
-
-// находим актуальную цену товара
-func getLatestPrice(productID int) float64 {
-	var latest Price
-	for _, p := range prices {
-		if p.ProductID == productID && p.Date > latest.Date {
-			latest = p
-		}
-	}
-	return latest.Price
-}
-
-// добавляет новую запись цены на сегодняшную дату
-func setPrice(productID int, price float64) {
-	today := time.Now().Format("2006-01-02")
-	prices = append(prices, Price{
-		ProductID: productID,
-		Price:     price,
-		Date:      today,
-	})
-}
-
-// добавляет новую запись кол-ва на сегодняшную дату
-func setQuantity(productID int, quantity int) {
-	today := time.Now().Format("2006-01-02")
-	quantities = append(quantities, Quantity{
-		ProductID: productID,
-		Quantity:  quantity,
-		Date:      today,
-	})
-}
-
-// удаляет все записи о цене товара
-func removePricesByProductID(productID int) {
-	var newPrices []Price
-	for _, p := range prices {
-		if p.ProductID != productID {
-			newPrices = append(newPrices, p)
-		}
-	}
-	prices = newPrices
-}
-
-// удаляем все записи о кол-ве товара
-func removeQuantitiesByProductID(productID int) {
-	var newQuantities []Quantity
-	for _, q := range quantities {
-		if q.ProductID != productID {
-			newQuantities = append(newQuantities, q)
-		}
-	}
-	quantities = newQuantities
-}
-
-// находим актуальное кол-во товара
-func getLatestQuantity(productID int) int {
-	var latest Quantity
-	for _, q := range quantities {
-		if q.ProductID == productID && q.Date > latest.Date {
-			latest = q
-		}
-	}
-	return latest.Quantity
-}
 
 // parseCommand разбивает строку на команду и аргументы, учитывая кавычки
 func parseCommand(input string) []string {
@@ -201,7 +64,22 @@ func parseCommand(input string) []string {
 // --- ОСНОВНАЯ Ф-ИЯ main ---
 
 func main() {
-	loadData()
+	// подключаемся к базе данных
+	connStr := "user=ademi dbname=inventory sslmode=disable password=123456"
+	db, err := sql.Open("postgres", connStr)
+	if err != nil {
+		fmt.Println("База недоступна:", err)
+		return
+	}
+	defer db.Close()
+
+	// проверяем что БД отвечает
+	err = db.Ping()
+	if err != nil {
+		fmt.Println("Ошибка ping БД:", err)
+		return
+	}
+	fmt.Println("Подключено к PostgreSQL!")
 	
 	sigChan := make(chan os.Signal, 1)
 	signal.Notify(sigChan, syscall.SIGINT, syscall.SIGTERM)
@@ -209,8 +87,7 @@ func main() {
 	// перехват сигналов Ctrl+C и SIGTERM
 	go func() {
 		<-sigChan
-		fmt.Println("\nПолучен сигнал завершения. Сохраняю данные...")
-		saveData()
+		fmt.Println("\nПолучен сигнал завершения. Выход...")
 		os.Exit(0)
 	}()
 
@@ -231,21 +108,43 @@ func main() {
 		switch cmd {
 		
 		case "exit":
-			saveData()
 			fmt.Println("Выход...")
 			return
 
 		case "list":
-			if len(products) == 0 {
-				fmt.Println("Склад пуст")
+			// LEFT JOIN нужен чтоб показывать даже товары без цены или кол-ва
+			rows, err := db.Query(`
+				SELECT p.name,
+					COALESCE((SELECT price FROM prices WHERE product_id = p.id ORDER BY date DESC, id DESC LIMIT 1), 0) as price,
+					COALESCE((SELECT quantity FROM quantities WHERE product_id = p.id ORDER BY date DESC, id DESC LIMIT 1), 0) as quantity
+				FROM products p
+				ORDER BY p.id
+			`)
+			if err != nil {
+				fmt.Println("Ошибка запроса:", err)
 				continue
 			}
+			defer rows.Close()
+
+			var hasRows bool
 			fmt.Printf("%-20s %-10s %-10s\n", "Название", "Кол-во", "Цена")
 			fmt.Println(strings.Repeat("-", 45))
-			for _, p := range products {
-				price := getLatestPriсe(p.ID)
-				qty := getLatestQuantity(p.ID)
-				fmt.Printf("%-20s %-10d %-10.2f\n", p.Name, qty, price)
+
+			for rows.Next() {
+				var name string
+				var price float64
+				var quantity int
+				err := rows.Scan(&name, &price, &quantity)
+				if err != nil {
+					fmt.Println("Ошибка сканирования:", err)
+					continue
+				}
+				hasRows = true
+				fmt.Printf("%-20s %-10d %-10.2f\n", name, quantity, price)
+			}
+
+			if !hasRows {
+				fmt.Println("Склад пуст")
 			}
 		
 		case "add":
@@ -274,19 +173,38 @@ func main() {
 			}
 			
 			// проверка есть ли продукт с таким названием
-			idx, _ := findProductIndexByName(name)
-			if idx != -1 {
+			var exists bool
+			err = db.QueryRow("SELECT EXISTS(SELECT 1 FROM products WHERE name = $1)", name).Scan(&exists)
+			if err != nil {
+				fmt.Println("Ошибка проверки товара:", err)
+				continue
+			}
+			if exists {
 				fmt.Printf("Товар \"%s\" уже существует. Используйте update для изменения.\n", name)
 				continue
 			}
-			
-			newID := getNextProductID()
-			products = append(products, Product{
-				ID:    newID,
-				Name:  name,
-			})
-			setPrice(newID, price)
-			setQuantity(newID, quantity)
+
+			// добавляем товар и сраполучаем его новый ID
+			var newID int
+			err = db.QueryRow("INSERT INTO products (name) VALUES ($1) RETURNING id", name).Scan(&newID)
+			if err != nil {
+				fmt.Println("Ошибка добавления товара:", err)
+			}
+
+			// добавляем цену
+			_, err = db.Exec(`INSERT INTO prices (product_id, price, date) VALUES ($1, $2, CURRENT_DATE)`, newID, price)
+			if err != nil {
+				fmt.Println("Ошибка добавления цены:", err)
+				continue
+			}
+
+			// добавляем кол-во (если 0 все равно добавляем запись)
+			_, err = db.Exec(`INSERT INTO quantities (product_id, quantity, date) VALUES ($1, $2, CURRENT_DATE)`, newID, quantity)
+			if err != nil {
+				fmt.Println("Ошибка добавления количества:", err)
+				continue
+			}
+
 			fmt.Printf("Товар \"%s\" добавлен с ID %d.\n", name, newID)
 			
 		case "delete":
@@ -296,16 +214,26 @@ func main() {
 			}
 
 			name := parts[1]
-			idx, p := findProductIndexByName(name)
-			if idx == -1 {
+
+			// проверяем есть ли товар с таким именем
+			var id int
+			err := db.QueryRow("SELECT id FROM products WHERE name = $1", name).Scan(&id)
+			if err == sql.ErrNoRows {
 				fmt.Printf("Товар \"%s\" не найден.\n", name)
 				continue
 			}
-			// удаляем из products
-			products = append(products[:idx], products[idx+1:]...)
-			// удаляем запись о кол-ве
-			removePricesByProductID(p.ID)
-			removeQuantitiesByProductID(p.ID)
+			if err != nil {
+				fmt.Println("Ошибка поиска товара:", err)
+				continue
+			}
+
+			// удаляем товар
+			_, err = db.Exec("DELETE FROM products WHERE id = $1", id)
+			if err != nil {
+				fmt.Println("Ошибка удаления товара:", err)
+				continue
+			}
+
 			fmt.Printf("Товар \"%s\" удален.\n", name)
 		
 		case "update":
@@ -321,65 +249,84 @@ func main() {
 				continue
 			}
 
-			idx, p := findProductIndexByName(name)
-			if idx == -1 {
+			// проверяем есть ли товар
+			var id int
+			err = db.QueryRow("SELECT id FROM products WHERE name = $1", name).Scan(&id)
+			if err == sql.ErrNoRows {
 				fmt.Printf("Товар \"%s\" не найден.\n", name)
 				continue
 			}
-			
-			setQuantity(p.ID, newQuantity)
-			fmt.Printf("Кол-во товара \"%s\" обновлено до %d.\n", name, newQuantity)
+			if err != nil {
+				fmt.Println("Ошибка поиска товара:", err)
+			}
+
+			// добавляем новую запись о кол-ве с датой
+			_, err = db.Exec(`
+    			INSERT INTO quantities (product_id, quantity, date) 
+    			VALUES ($1, $2, CURRENT_DATE)
+			`, id, newQuantity)
+			if err != nil {
+				fmt.Println("Ошибка обновления количества:", err)
+				continue
+			}
+
+			fmt.Printf("Количество товара \"%s\" обновлено до %d.\n", name, newQuantity)
 
 		case "total":
-			if len(products) == 0 {
+			var total float64
+			err := db.QueryRow(`
+				SELECT COALESCE(SUM(
+					(SELECT quantity FROM quantities WHERE product_id = p.id ORDER BY date DESC, id DESC LIMIT 1) *
+					(SELECT price FROM prices WHERE product_id = p.id ORDER BY date DESC, id DESC LIMIT 1)
+				), 0)
+				FROM products p
+			`).Scan(&total)
+			if err != nil {
+				fmt.Println("Ошибка подсчета стоимости:", err)
+				continue
+			}
+
+			if total == 0 {
 				fmt.Println("Склад пуст")
 				continue
 			}
 
-			var total float64
-			for _, p := range products {
-				price := getLatestPriсe(p.ID)
-				qty := getLatestQuantity(p.ID)
-				total += float64(qty) * price
-			}
 			fmt.Printf("Общая стоимость: %.2f\n", total)
 		
 		case "top":
-			if len(products) == 0 {
-				fmt.Println("Склад пуст")
+			rows, err := db.Query(`
+				SELECT p.name,
+					COALESCE((SELECT price FROM prices WHERE product_id = p.id ORDER BY date DESC, id DESC LIMIT 1), 0) as price,
+					COALESCE((SELECT quantity FROM quantities WHERE product_id = p.id ORDER BY date DESC, id DESC LIMIT 1), 0) as quantity
+				FROM products p
+				ORDER BY price DESC
+				LIMIT 3
+			`)
+			if err != nil {
+				fmt.Println("Ошибка запроса:", err)
 				continue
 			}
+			defer rows.Close()
 
-			type item struct {
-				Name  string
-				Price float64
-				Qty   int
-			}
-
-			var items []item
-			for _, p := range products {
-				items = append(items, item {
-					Name:  p.Name,
-					Price: getLatestPriсe(p.ID),
-					Qty:   getLatestQuantity(p.ID),
-				})
-			}
-		
-			// сортируем по цене (от дорогой к дешевой)
-			sort.Slice(items, func(i, j int) bool {
-				return items[i].Price > items[j].Price
-			})
-
-			limit := 3
-			if len(items) < limit {
-				limit = len(items)
-			}
-
+			var hasRows bool
 			fmt.Printf("%-20s %-10s %-10s\n", "Название", "Кол-во", "Цена")
 			fmt.Println(strings.Repeat("-", 45))
-			for i :=0; i < limit; i++ {
-				it := items[i]
-				fmt.Printf("%-20s %-10d %-10.2f\n", it.Name, it.Qty, it.Price)
+
+			for rows.Next() {
+				var name string
+				var price float64
+				var quantity int
+				err := rows.Scan(&name, &price, &quantity)
+				if err != nil {
+					fmt.Println("Ошибка сканирования:", err)
+					continue
+				}
+				hasRows = true
+				fmt.Printf("%-20s %-10d %-10.2f\n", name, quantity, price)
+			}
+
+			if !hasRows {
+				fmt.Println("Склад пуст")
 			}
 			
 		case "find":
@@ -389,21 +336,37 @@ func main() {
 			}
 			
 			query := parts[1]
-			found := false
+			rows, err := db.Query(`
+				SELECT p.name,
+					COALESCE((SELECT price FROM prices WHERE product_id = p.id ORDER BY date DESC, id DESC LIMIT 1), 0) as price,
+					COALESCE((SELECT quantity FROM quantities WHERE product_id = p.id ORDER BY date DESC, id DESC LIMIT 1), 0) as quantity
+				FROM products p
+				WHERE p.name ILIKE $1
+			`, "%"+query+"%")
+			if err != nil {
+				fmt.Println("Ошибка запроса:", err)
+				continue
+			}
+			defer rows.Close()
 
+			var hasRows bool
 			fmt.Printf("%-20s %-10s %-10s\n", "Название", "Кол-во", "Цена")
 			fmt.Println(strings.Repeat("-", 45))
 
-			for _, p := range products {
-				if strings.EqualFold(p.Name, query) {
-					price := getLatestPriсe(p.ID)
-					qty := getLatestQuantity(p.ID)
-					fmt.Printf("%-20s %-10d %-10.2f\n", p.Name, qty, price)
-					found = true
+			for rows.Next() {
+				var name string
+				var price float64
+				var quantity int
+				err := rows.Scan(&name, &price, &quantity)
+				if err != nil {
+					fmt.Println("Ошибка сканирования:", err)
+					continue
 				}
+				hasRows = true
+				fmt.Printf("%-20s %-10d %-10.2f\n", name, quantity, price)
 			}
 
-			if !found {
+			if !hasRows {
 				fmt.Printf("Товары по запросу \"%s\" не найдены.\n", query)
 			}
 
